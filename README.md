@@ -1,6 +1,6 @@
-# DeFlex
+# PrivSplice
 
-DeFlex is a sharded, differentially private ORAM storage layer whose database
+PrivSplice is a sharded, differentially private ORAM storage layer whose database
 can grow without a stop-the-world rebuild. A trusted Query Proxy (QP) places and
 relocates records over shards with a Root-ORAM-style transition inside virtual
 root groups (VROs); new shards are activated in pairs (IOO) and VROs merge with a
@@ -31,7 +31,6 @@ Ubuntu 22.04 or newer:
 
     cmake -S . -B build && cmake --build build -j && ctest --test-dir build              # core tests
     cmake -S ycsb -B build-ycsb -DCMAKE_BUILD_TYPE=Release && cmake --build build-ycsb -j  # YCSB
-    cmake -S tpcc -B build-tpcc -DCMAKE_BUILD_TYPE=Release && cmake --build build-tpcc -j  # TPC-C
 
 `emp-tool` (https://github.com/emp-toolkit/emp-tool) is needed only for the optional
 real-socket test (`-DDEFLEX_BUILD_NET_TEST=ON`); the default build uses the stub in `test/stubs/`.
