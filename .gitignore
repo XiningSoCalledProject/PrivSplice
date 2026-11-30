@@ -1,0 +1,30 @@
+# Build directories
+build/
+build-*/
+cmake-build-*/
+CMakeFiles/
+CMakeCache.txt
+compile_commands.json
+
+# IDE files
+.idea/
+.vscode/
+
+# macOS metadata
+.DS_Store
+__MACOSX/
+
+# Compiled files
+*.o
+*.a
+*.so
+*.dylib
+
+# Python cache
+__pycache__/
+*.pyc
+
+# Credentials
+*.pem
+*.key
+.env

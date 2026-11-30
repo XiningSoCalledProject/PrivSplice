@@ -1,0 +1,32 @@
+DeFlex
+Copyright 2026 Xining Yuan
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This product includes or is derived from the following third-party software:
+
+* SEAL-ORAM (https://github.com/InitialDLab/SEAL-ORAM)
+  Copyright 2016 by SEAL-ORAM Project. Apache License, Version 2.0.
+  Files: include/Util.h, src/Util.cpp, pathoram/deploy/netio/Config.h,
+         pathoram/deploy/netio/ServerConnector.h (modified; see the file headers).
+
+* tpcc-generator (https://github.com/alexandervanrenen/tpcc-generator)
+  by Alexander van Renen. MIT License (dual-licensed MIT / Unlicense).
+  Files: tpcc/tools/tpcc_gen/TpccGenerator.hpp, tpcc/tools/tpcc_gen/TpccGenerator.cpp
+         (the .cpp is modified; see the file header).
+
+* Snoopy (https://github.com/ucbrise/snoopy)
+  Copyright the Snoopy authors. Apache License, Version 2.0.
+  ycsb/baselines/snoopy/snoopy_ycsb.patch modifies Snoopy, and
+  ycsb/baselines/snoopy/ycsb_client.cpp follows parts of Snoopy's client/client.cpp.
+  Snoopy itself is not included; ycsb/baselines/snoopy/Dockerfile downloads it.
+
+Software used but not included in this repository:
+
+* YCSB (https://github.com/brianfrankcooper/YCSB), Apache License, Version 2.0:
+  ycsb/official/build.sh compiles YCSB's generator classes together with
+  ycsb/official/YcsbOfficialTrace.java into ycsb-gen.jar.
+* ObliSQL / OasisDB (https://github.com/dsg-uwaterloo/ObliSQL): the OasisDB baseline runs
+  from its own repository; this repository only contains scripts that start it.
+* Root ORAM (https://github.com/inspire-group/Root-ORAM): the DP-ORAM baseline
+  (ycsb/baselines/dporam/) is an independent implementation of its algorithm; no code is copied.

@@ -1,0 +1,281 @@
+diff --git a/client/CMakeLists.txt b/client/CMakeLists.txt
+index db5d8a9..cd08ec1 100644
+--- a/client/CMakeLists.txt
++++ b/client/CMakeLists.txt
+@@ -26,3 +26,10 @@ target_link_libraries(client
+     ${_PROTOBUF_LIBPROTOBUF})
+ 
+ add_dependencies(client load_balancer)
++
++# ycsb: trace replay client (DeFlex YCSB comparison)
++add_executable(ycsb_client ycsb_client.cpp ../common/crypto.cpp ../common/block.cpp)
++set_property(TARGET ycsb_client PROPERTY CXX_STANDARD 14)
++add_dependencies(ycsb_client load_balancer_sign_enc)
++target_include_directories(ycsb_client PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_BINARY_DIR})
++target_link_libraries(ycsb_client openenclave::oehost OpenSSL::SSL log oram_grpc_proto ${_REFLECTION} ${_GRPC_GRPCPP} ${_PROTOBUF_LIBPROTOBUF})
+diff --git a/common/block.h b/common/block.h
+index 25d1b2c..f483f55 100644
+--- a/common/block.h
++++ b/common/block.h
+@@ -150,6 +150,13 @@ class KeyBlockPair {
+ 
+ using KeyBlockPairBucketItem = bucket_item<KeyBlockPair>;
+ 
++// ycsb: original request position (bucket_item::index), to return responses in request order
++struct KeyBlockPairBucketItemIndexSorter {
++    bool operator()(const KeyBlockPairBucketItem a, const KeyBlockPairBucketItem b) {
++        return ObliviousLess(a.index, b.index);
++    }
++};
++
+ struct KeyBlockPairBucketItemSorter {
+     bool operator()(const KeyBlockPairBucketItem a, const KeyBlockPairBucketItem b) {
+         uint64_t a_64 = ((uint64_t)a.item.key << 32) | ((1 - a.item.isResp) % 2);
+@@ -171,6 +178,16 @@ class AssignedRequest {
+ 
+ using AssignedRequestBucketItem = bucket_item<AssignedRequest>;
+ 
++// ycsb: (SID, tag, key) -- reals before dummies per subORAM, and equal keys adjacent so the
++// duplicate check in create_outgoing_batch() sees them (upstream sorted by (SID, tag) only)
++struct AssignedRequestBucketItemKeySorter {
++    bool operator()(const AssignedRequestBucketItem a, const AssignedRequestBucketItem b) {
++        uint64_t a_64 = ((uint64_t)a.item.SID << 40) | ((uint64_t)(a.item.tag & 0xff) << 32) | a.item.req.key;
++        uint64_t b_64 = ((uint64_t)b.item.SID << 40) | ((uint64_t)(b.item.tag & 0xff) << 32) | b.item.req.key;
++        return ObliviousLess(a_64, b_64);
++    }
++};
++
+ struct AssignedRequestBucketItemSorter {
+     bool operator()(const AssignedRequestBucketItem a, const AssignedRequestBucketItem b) {
+         uint64_t a_64 = ((uint64_t)a.item.SID << 32) | a.item.tag;
+diff --git a/load_balancer/enc/balancer.cpp b/load_balancer/enc/balancer.cpp
+index 34cc62d..3384a60 100644
+--- a/load_balancer/enc/balancer.cpp
++++ b/load_balancer/enc/balancer.cpp
+@@ -71,7 +71,7 @@ void LoadBalancer::create_outgoing_batch(Batch &b) {
+     //ObliviousSort(b.outgoing_reqs.begin(), b.outgoing_reqs.end(), AssignedRequestBucketItemSorter());
+     state.curr_batch = &b;
+     notify_workers(WorkerFn::create_outgoing_batch);
+-    ObliviousSortParallel(b.outgoing_reqs.begin(), b.outgoing_reqs.end(), AssignedRequestBucketItemSorter(), num_threads, 0);
++    ObliviousSortParallel(b.outgoing_reqs.begin(), b.outgoing_reqs.end(), AssignedRequestBucketItemKeySorter(), num_threads, 0);   // ycsb: + key
+     wait_for_workers();
+ 
+     /* Tag first padded_reqs_per_suboram reqs for each subORAM. */
+@@ -85,12 +85,18 @@ void LoadBalancer::create_outgoing_batch(Batch &b) {
+     uint8_t *tags = (uint8_t *)malloc(b.outgoing_reqs.size());
+     for (uint32_t i = 0; i < b.outgoing_reqs.size(); i++) {
+         bool match = ObliviousEqual(prev_SID, b.outgoing_reqs[i].item.SID);
+-        uint32_t next_count = count + 1;
+-
+-        bool can_assign = ObliviousLess(count, b.reqs_per_suboram) && !ObliviousEqual(prev_key, b.outgoing_reqs[i].item.req.key); 
++        /* ycsb: upstream tested `count` BEFORE resetting it at a subORAM boundary, so the first
++         * request of every subORAM but the first was dropped (count of the previous subORAM is
++         * already >= reqs_per_suboram); it also counted dropped duplicates, so a subORAM with
++         * duplicates got fewer than reqs_per_suboram entries and the per-subORAM slices shifted.
++         * Use the reset count, drop only a duplicate of the previous key within the same
++         * subORAM, and count assigned entries only. */
++        uint32_t count_eff = ObliviousChoose(match, count, zero_u32);
++        bool dup = match && ObliviousEqual(prev_key, b.outgoing_reqs[i].item.req.key);
++        bool can_assign = ObliviousLess(count_eff, b.reqs_per_suboram) && !dup;
+         tags[i] = ObliviousChoose(can_assign, one_u8, zero_u8);
+         prev_SID = b.outgoing_reqs[i].item.SID;
+-        count = ObliviousChoose(match, next_count, zero_u32);
++        count = ObliviousChoose(can_assign, count_eff + one_u32, count_eff);
+         prev_key = b.outgoing_reqs[i].item.req.key;
+     }
+ 
+@@ -134,6 +140,13 @@ void LoadBalancer::match_responses_to_clients(Batch &b) {
+     ObliviousCompact(b.client_responses.begin(), b.client_responses.end(), tags);
+     b.client_responses.resize(b.incoming_reqs.size());
+     free(tags);
++
++    /* ycsb: the list is now in KEY order, but the host returns response i to the client of
++     * request i (original order).  Obliviously sort back by original position (index), so every
++     * client gets the responses to its own requests; the host learns nothing new. */
++    notify_workers(WorkerFn::restore_request_order);
++    ObliviousSortParallel(b.client_responses.begin(), b.client_responses.end(), KeyBlockPairBucketItemIndexSorter(), num_threads, 0);
++    wait_for_workers();
+ }
+ 
+ void LoadBalancer::worker_loop(int thread_id) {
+@@ -153,9 +166,11 @@ void LoadBalancer::worker_loop(int thread_id) {
+         });
+         lk.unlock();
+         if (state.fn == WorkerFn::create_outgoing_batch) {
+-            ObliviousSortParallel(state.curr_batch->outgoing_reqs.begin(), state.curr_batch->outgoing_reqs.end(), AssignedRequestBucketItemSorter(), num_threads, thread_id);
++            ObliviousSortParallel(state.curr_batch->outgoing_reqs.begin(), state.curr_batch->outgoing_reqs.end(), AssignedRequestBucketItemKeySorter(), num_threads, thread_id);   // ycsb: + key
+         } else if (state.fn == WorkerFn::match_responses_to_clients) {
+             ObliviousSortParallel(state.curr_batch->client_responses.begin(), state.curr_batch->client_responses.end(), KeyBlockPairBucketItemSorter(), num_threads, thread_id);
++        } else if (state.fn == WorkerFn::restore_request_order) {   // ycsb
++            ObliviousSortParallel(state.curr_batch->client_responses.begin(), state.curr_batch->client_responses.end(), KeyBlockPairBucketItemIndexSorter(), num_threads, thread_id);
+         } else if (state.fn == WorkerFn::stop) {
+             return;
+         }
+diff --git a/load_balancer/enc/balancer.h b/load_balancer/enc/balancer.h
+index 2b4a91c..86a9820 100644
+--- a/load_balancer/enc/balancer.h
++++ b/load_balancer/enc/balancer.h
+@@ -55,6 +55,7 @@ class LoadBalancer {
+         enum class WorkerFn{
+             create_outgoing_batch,
+             match_responses_to_clients,
++            restore_request_order,   // ycsb
+             stop,
+         };
+         struct worker_state {
+diff --git a/load_balancer/host/host.cpp b/load_balancer/host/host.cpp
+index f55043e..16b34f4 100644
+--- a/load_balancer/host/host.cpp
++++ b/load_balancer/host/host.cpp
+@@ -1,6 +1,7 @@
+ // Copyright (c) Open Enclave SDK contributors.
+ // Licensed under the MIT License.
+ 
++#include <stdlib.h>  // ycsb: getenv
+ #include <openenclave/host.h>
+ #include <stdio.h>
+ #include "load_balancer_u.h"
+@@ -63,7 +64,7 @@ oe_enclave_t* create_enclave(const char* enclave_path)
+     oe_result_t result = oe_create_load_balancer_enclave(
+         enclave_path,
+         OE_ENCLAVE_TYPE_SGX,
+-        OE_ENCLAVE_FLAG_DEBUG,
++        OE_ENCLAVE_FLAG_DEBUG | (getenv("OE_SIMULATION") && atoi(getenv("OE_SIMULATION")) ? OE_ENCLAVE_FLAG_SIMULATE : 0),  // ycsb: simulation mode
+         NULL,
+         0,
+         &enclave);
+@@ -335,7 +336,10 @@ void LBServerImpl::CallData::Proceed() {
+             reqList.push_back(creq);
+         }
+         reqListLock.unlock();
+-        lock_.lock();
++        // ycsb: upstream locked lock_ here and unlocked it in Respond() from the batch thread,
++        // AFTER Finish() -- by then the completion-queue thread may already have deleted this
++        // CallData (unlock on freed memory: heap corruption -> "NOT OK DECRYPT" / wrong keys,
++        // and the glibc __pthread_tpp_change_priority abort).  The lock guards nothing; removed.
+         //reply_.set_key(request_.key());
+         //reply_.set_data(request_.new_data());
+         //status_ = FINISH;
+@@ -359,8 +363,7 @@ void LBServerImpl::CallData::Respond() {
+     reply_.set_tag(tag, TAG_LEN);*/
+     // TODO: need to set repeated fields appropriately
+     status_ = FINISH;
+-    responder_.Finish(reply_, Status::OK, this);
+-    lock_.unlock();
++    responder_.Finish(reply_, Status::OK, this);   // ycsb: do not touch *this after Finish()
+ }
+ 
+ // can be run in multiple threads
+diff --git a/suboram/enc/suboram.cpp b/suboram/enc/suboram.cpp
+index b90ca32..8324b53 100644
+--- a/suboram/enc/suboram.cpp
++++ b/suboram/enc/suboram.cpp
+@@ -944,7 +944,7 @@ int SuboramDispatcher::process_requests_parallel(uint32_t batch_sz, uint32_t num
+             new_bucket = !ObliviousEqual(table_metadata[i].tag, curr_bucket);
+             curr_bucket = table_metadata[i].tag;
+             curr_bucket_size_inc = curr_bucket_size + 1;
+-            curr_bucket_size = ObliviousChoose(new_bucket, 0, curr_bucket_size_inc);
++            curr_bucket_size = ObliviousChoose(new_bucket, 1, curr_bucket_size_inc);   // ycsb fix: 1-based count, keep exactly main_bin_size per bin
+             table_metadata[i].isExcess = ObliviousGreater(curr_bucket_size, main_bin_size);
+         }
+     }
+@@ -954,7 +954,8 @@ int SuboramDispatcher::process_requests_parallel(uint32_t batch_sz, uint32_t num
+     wait_for_threads();
+ 
+     // Do the same for nested hash table
+-    for (int i = 0; i < batch_sz; i++) {
++    // ycsb fix: the excess entries of the main table are at [nested_table_start, nested_table_start+batch_sz)
++    for (int i = nested_table_start; i < nested_table_start + batch_sz; i++) {
+         table_metadata[i].tag = table_metadata[i].tag2;
+     }
+     for (int i = 0; i < num_bins; i++) {
+@@ -977,7 +978,7 @@ int SuboramDispatcher::process_requests_parallel(uint32_t batch_sz, uint32_t num
+             new_bucket = !ObliviousEqual(table_metadata[i].tag, curr_bucket);
+             curr_bucket = table_metadata[i].tag;
+             curr_bucket_size_inc = curr_bucket_size + 1;
+-            curr_bucket_size = ObliviousChoose(new_bucket, 0, curr_bucket_size_inc);
++            curr_bucket_size = ObliviousChoose(new_bucket, 1, curr_bucket_size_inc);   // ycsb fix: 1-based count, keep exactly main_bin_size per bin
+             table_metadata[i].isExcess = ObliviousGreater(curr_bucket_size, main_bin_size);
+         }
+     }
+@@ -998,7 +999,7 @@ int SuboramDispatcher::process_requests_parallel(uint32_t batch_sz, uint32_t num
+         wait_for_threads();
+ 
+         notify_threads(ThreadFn::process_blocks_h2);
+-        _process_blocks(0);
++        _process_blocks_h2(0);   // ycsb fix: was _process_blocks(0)
+         wait_for_threads();
+ 
+         notify_threads(ThreadFn::encrypt);
+@@ -1049,6 +1050,7 @@ int SuboramDispatcher::_prf(int thread_id) {
+                         sizeof(uint32_t), (uint8_t *)&index, sizeof(uint32_t)));
+         table_metadata[i].tag2 = table_metadata[i].tag2 % num_bins;
+         memcpy(&table_metadata[i].in_data, in_data_arr[i], BLOCK_LEN);
++        table_metadata[i].isRead = true;   // ycsb fix: was never initialised, so every read wrote zeros
+         for (int j = 0; j < BLOCK_LEN; j++) {
+             table_metadata[i].isRead &= ObliviousEqual(table_metadata[i].in_data[j], zero_u8);
+         }
+@@ -1098,13 +1100,13 @@ void SuboramDispatcher::_process_blocks(int thread_id) {
+                     */
+                     req_table_val *out = &table_out[j];
+                     obl::ObliviousBytesAssign(!km->isRead && isMatch, BLOCK_LEN, km->in_data, b->bytes, b->bytes);
+-                    obl::ObliviousBytesAssign(isMatch, BLOCK_LEN, out->out_data, b->bytes, out->out_data);
++                    obl::ObliviousBytesAssign(isMatch, BLOCK_LEN, b->bytes, out->out_data, out->out_data);   // ycsb fix: out = match ? block : out
+                 }
+                 /*
+                 req_table_key_metadata *km = &table_metadata[idx];
+                 req_table_val *out = &table_out[idx];
+                 obl::ObliviousBytesAssign(!km->isRead && useMatch, BLOCK_LEN, km->in_data, b->bytes, b->bytes);
+-                obl::ObliviousBytesAssign(isMatch, BLOCK_LEN, out->out_data, b->bytes, out->out_data);
++                obl::ObliviousBytesAssign(isMatch, BLOCK_LEN, b->bytes, out->out_data, out->out_data);   // ycsb fix: out = match ? block : out
+                 */
+             }
+         }
+@@ -1132,7 +1134,7 @@ void SuboramDispatcher::_process_blocks_h2(int thread_id) {
+                     req_table_val *out = &table_out[j];
+                     isMatch = !km->isDummy && ObliviousEqual(b->pos, km->index);
+                     obl::ObliviousBytesAssign(!km->isRead && isMatch, BLOCK_LEN, km->in_data, b->bytes, b->bytes);
+-                    obl::ObliviousBytesAssign(isMatch, BLOCK_LEN, out->out_data, b->bytes, out->out_data);
++                    obl::ObliviousBytesAssign(isMatch, BLOCK_LEN, b->bytes, out->out_data, out->out_data);   // ycsb fix: out = match ? block : out
+                     /*
+                     useMatch = useMatch || isMatch;
+                     idx = ObliviousChoose(isMatch, j, idx);
+@@ -1142,7 +1144,7 @@ void SuboramDispatcher::_process_blocks_h2(int thread_id) {
+                 req_table_key_metadata *km = &table_metadata[idx];
+                 req_table_val *out = &table_out[idx];
+                 obl::ObliviousBytesAssign(!km->isRead && useMatch, BLOCK_LEN, km->in_data, b->bytes, b->bytes);
+-                obl::ObliviousBytesAssign(isMatch, BLOCK_LEN, out->out_data, b->bytes, out->out_data);
++                obl::ObliviousBytesAssign(isMatch, BLOCK_LEN, b->bytes, out->out_data, out->out_data);   // ycsb fix: out = match ? block : out
+                 */
+             }
+         }
+diff --git a/suboram/host/host.cpp b/suboram/host/host.cpp
+index 223b43d..87065cd 100644
+--- a/suboram/host/host.cpp
++++ b/suboram/host/host.cpp
+@@ -1,5 +1,6 @@
+ // Copyright (c) Open Enclave SDK contributors.
+ // Licensed under the MIT License.
++#include <stdlib.h>  // ycsb: getenv
+ #include "host.h"
+ 
+ #include <stdio.h>
+@@ -141,7 +142,8 @@ int main(int argc, const char* argv[]) {
+     } else if (config[MODE] == BENCH_PROCESS_BATCH) {
+         host.bench_process_batch(10);
+     } else if (config[MODE] == SERVER) {
+-        runServer("0.0.0.0:12346", host);    // blocking
++        // ycsb: per-subORAM port from the config (all subORAMs share one machine; was fixed 12346)
++        runServer("0.0.0.0:" + string(config[LISTENING_PORT]), host);    // blocking
+     } else {
+         throw std::runtime_error("Unsupported suboram mode: " + std::string(config[MODE]));
+     }
+@@ -181,7 +183,7 @@ oe_enclave_t* SuboramHost::create_enclave(const char* enclave_path) {
+     oe_result_t result = oe_create_suboram_enclave(
+         enclave_path,
+         OE_ENCLAVE_TYPE_SGX,
+-        OE_ENCLAVE_FLAG_DEBUG,
++        OE_ENCLAVE_FLAG_DEBUG | (getenv("OE_SIMULATION") && atoi(getenv("OE_SIMULATION")) ? OE_ENCLAVE_FLAG_SIMULATE : 0),  // ycsb: simulation mode
+         NULL,
+         0,
+         &enclave);

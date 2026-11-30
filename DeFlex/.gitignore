@@ -1,0 +1,25 @@
+# build trees
+build/
+build-*/
+cmake-build-*/
+emp-tool/
+# editors / OS
+.idea/
+.vscode/
+.DS_Store
+__MACOSX/
+# experiment outputs (keep them out of the repository)
+results*/
+*.trc
+*.log
+check_*
+nodes*.txt
+ycsb/plots/compare/data/
+ycsb/plots/compare/out/
+# keys
+*.pem
+
+# third-party build output / experiment output
+ycsb/official/ycsb-gen.jar
+final_snoopy_*/
+/aws/
