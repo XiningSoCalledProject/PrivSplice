@@ -20,7 +20,7 @@ and the YCSB evaluations on one machine or on a cluster of EC2 instances.
 | `proof_checks/` | Numerical checks of the parameters used in the proof |
 | `tools/` | Ring ORAM cost harness, trace-equivalence tooling |
 | `tpcc/` | TPC-C on DeFlex and on the Obladi baseline; `tpcc/net/` = multi-machine runtime (SP node server, Obladi storage server, TCP client) |
-| `ycsb/` | YCSB driver (`ycsb_deflex`), official-YCSB trace generator, sweeps, plots, baselines |
+| `ycsb/` | YCSB driver (`ycsb_deflex`), official-YCSB trace generator, refresh, plots, baselines |
 | `ycsb/baselines/` | OasisDB, Snoopy and DP-ORAM (Root ORAM) baselines |
 
 ## Build
@@ -28,7 +28,6 @@ and the YCSB evaluations on one machine or on a cluster of EC2 instances.
 Ubuntu 22.04 or newer:
 
     sudo apt-get install -y build-essential cmake libssl-dev libcrypto++-dev libjemalloc2 openjdk-17-jdk-headless python3
-    
     cmake -S . -B build && cmake --build build -j && ctest --test-dir build              # core tests
     cmake -S ycsb -B build-ycsb -DCMAKE_BUILD_TYPE=Release && cmake --build build-ycsb -j  # YCSB
 
