@@ -7,7 +7,7 @@ ORAM groups (VOs); new shards are activated in pairs (OO) and VOs merge with a
 background relocation. Each shard is a Server Proxy (SP) in front of a Ring ORAM (or
 Path ORAM) tree.
 
-This repository holds the DeFlex implementation, its tests and proof checks,
+This repository holds the PrivSplice implementation, its tests and proof checks,
 and the YCSB evaluations on one machine or on a cluster of EC2 instances.
 
 ## Layout
