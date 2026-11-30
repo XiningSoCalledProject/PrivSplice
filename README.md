@@ -19,7 +19,7 @@ and the YCSB evaluations on one machine or on a cluster of EC2 instances.
 | `test/`, `cmake/` | Unit, end-to-end, privacy and merge audits (`ctest`) |
 | `proof_checks/` | Numerical checks of the parameters used in the proof |
 | `tools/` | Ring ORAM cost harness, trace-equivalence tooling |
-| `tpcc/` | TPC-C on DeFlex and on the Obladi baseline; `tpcc/net/` = multi-machine runtime (SP node server, Obladi storage server, TCP client) |
+| `tpcc/` | TPC-C on PrivSplice and on the Obladi baseline; `tpcc/net/` = multi-machine runtime (SP node server, Obladi storage server, TCP client) |
 | `ycsb/` | YCSB driver (`ycsb_deflex`), official-YCSB trace generator, refresh, plots, baselines |
 | `ycsb/baselines/` | OasisDB, Snoopy and DP-ORAM (Root ORAM) baselines |
 
