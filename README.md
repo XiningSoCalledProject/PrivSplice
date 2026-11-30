@@ -3,8 +3,8 @@
 PrivSplice is a sharded, differentially private ORAM storage layer whose database
 can grow without a stop-the-world rebuild. A trusted Query Proxy (QP) places and
 relocates records over shards with a Root-ORAM-style transition inside virtual
-root groups (VROs); new shards are activated in pairs (IOO) and VROs merge with a
-background sweep. Each shard is a Server Proxy (SP) in front of a Ring ORAM (or
+ORAM groups (VOs); new shards are activated in pairs (OO) and VOs merge with a
+background relocation. Each shard is a Server Proxy (SP) in front of a Ring ORAM (or
 Path ORAM) tree.
 
 This repository holds the DeFlex implementation, its tests and proof checks,
@@ -14,7 +14,7 @@ and the YCSB evaluations on one machine or on a cluster of EC2 instances.
 
 | Path | Contents |
 |---|---|
-| `include/`, `src/` | DeFlex core: Query Proxy, Server Proxy, relocation / VRO lifecycle, wire protocol |
+| `include/`, `src/` | PrivSplice core: Query Proxy, Server Proxy, relocation / VO lifecycle, wire protocol |
 | `pathoram/` | Shard ORAMs: `BatchRingORAM` (Ring ORAM, same core as the Obladi baseline) and `BatchPathORAM` |
 | `test/`, `cmake/` | Unit, end-to-end, privacy and merge audits (`ctest`) |
 | `proof_checks/` | Numerical checks of the parameters used in the proof |
@@ -28,7 +28,7 @@ and the YCSB evaluations on one machine or on a cluster of EC2 instances.
 Ubuntu 22.04 or newer:
 
     sudo apt-get install -y build-essential cmake libssl-dev libcrypto++-dev libjemalloc2 openjdk-17-jdk-headless python3
-
+    
     cmake -S . -B build && cmake --build build -j && ctest --test-dir build              # core tests
     cmake -S ycsb -B build-ycsb -DCMAKE_BUILD_TYPE=Release && cmake --build build-ycsb -j  # YCSB
 
