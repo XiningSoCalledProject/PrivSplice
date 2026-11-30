@@ -71,5 +71,5 @@ See `NOTICE` for the full list. In short:
 
 ## License
 
-DeFlex is released under the Apache License, Version 2.0 (`LICENSE`). Third-party
+PrivSplice is released under the Apache License, Version 2.0 (`LICENSE`). Third-party
 files keep their original licenses (see `NOTICE`).
