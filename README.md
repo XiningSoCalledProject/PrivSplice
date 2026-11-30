@@ -40,7 +40,7 @@ real-socket test (`-DDEFLEX_BUILD_NET_TEST=ON`); the default build uses the stub
 |---|---|
 | YCSB overview, flags and output columns | `ycsb/README_YCSB.md` |
 | YCSB on one EC2 instance | `ycsb/RUN_1NODE.md` |
-| YCSB on 2 and 9 EC2 instances (DeFlex, OasisDB, Snoopy) | `ycsb/RUN_2NODE.md` |
+| YCSB on 2 and 9 EC2 instances (PrivSplice, OasisDB, Snoopy) | `ycsb/RUN_2NODE.md` |
 | YCSB-A with the DP-ORAM (Root ORAM) baseline | `ycsb/RUN_DPORAM.md` |
 | Figures from the result CSVs | `ycsb/plots/` (`ycsb/plots/compare/plot.py` for the 2 / 9-machine comparison) |
 
